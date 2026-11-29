@@ -1002,8 +1002,33 @@ display_font_menu() {
 }
 
 #######################################
+# Normalize a decimal menu choice within the available font indices.
+# Globals:
+#   FONT_OPTIONS
+# Arguments:
+#   One menu number, optionally padded with zeroes.
+# Outputs:
+#   Writes the normalized decimal number to stdout on success.
+# Returns:
+#   1 for a malformed or out-of-bounds choice, 0 otherwise.
+#######################################
+normalize_menu_number() {
+    [[ $1 =~ ^[0123456789]+$ ]] || return 1
+    local number=${1#"${1%%[!0]*}"}
+    local max=${#FONT_OPTIONS[@]}
+    # Use byte order so equal-length digit strings sort numerically.
+    local LC_ALL=C
+    [[ -n "$number" ]] || return 1
+    # Compare digit counts and then text before any numeric conversion.
+    if ((${#number} > ${#max})) ||
+        { ((${#number} == ${#max})) && [[ $number > $max ]]; }; then
+        return 1
+    fi
+    printf '%s\n' "$number"
+}
+
+#######################################
 # Add fonts from an inclusive numeric range to SELECTED_FONTS.
-# The caller discards partial selections on failure.
 # Globals:
 #   FONT_OPTIONS
 #   SELECTED_FONTS
@@ -1016,27 +1041,28 @@ display_font_menu() {
 #   0 otherwise.
 #######################################
 parse_range() {
-    local font_number
-    if ! [[ $1 =~ ^[0-9]+-[0-9]+$ ]]; then
+    local index
+    if ! [[ $1 =~ ^[0123456789]+-[0123456789]+$ ]]; then
         alert "Invalid input format: $1. Expected format: X-Y."
         return 1
     fi
     local -a range
     IFS='-' read -ra range <<< "$1"
-    local range_start=${range[0]}
-    local range_end=${range[1]}
+    local range_start range_end
+    if ! range_start=$(normalize_menu_number "${range[0]}"); then
+        alert "Invalid option: ${range[0]}. Try again."
+        return 1
+    fi
+    if ! range_end=$(normalize_menu_number "${range[1]}"); then
+        alert "Invalid option: ${range[1]}. Try again."
+        return 1
+    fi
     if ((range_start > range_end)); then
         alert "Invalid range: $1. Try again."
         return 1
     fi
-    for ((font_number = range_start; font_number <= range_end; font_number++)); do
-        local index=$((font_number - 1))
-        if ((index >= 0 && index < ${#FONT_OPTIONS[@]})); then
-            SELECTED_FONTS[index]=${FONT_OPTIONS[index]}
-        else
-            alert "Invalid option: $font_number. Try again."
-            return 1
-        fi
+    for ((index = range_start - 1; index < range_end; index++)); do
+        SELECTED_FONTS[index]=${FONT_OPTIONS[index]}
     done
 }
 
@@ -1055,7 +1081,8 @@ parse_range() {
 #   Writes prompts to stderr and selection messages to stdout.
 #######################################
 handle_user_input() {
-    local choice
+    local choice font_number
+    local -a tokens
     while true; do
         SELECTED_FONTS=()
         local choices
@@ -1063,14 +1090,15 @@ handle_user_input() {
             confirm "Goodbye!"
             exit 0
         fi
-        for choice in $(echo "$choices" | tr ',' ' '); do
+        IFS=$' \t\n' read -ra tokens <<< "${choices//,/ }"
+        for choice in "${tokens[@]}"; do
             if [[ $choice == "q" ]]; then
                 confirm "Goodbye!"
                 exit 0
             elif [[ $choice == *-* ]]; then
                 parse_range "$choice" || continue 2
-            elif ((choice >= 1 && choice <= ${#FONT_OPTIONS[@]})); then
-                local index=$((choice - 1))
+            elif font_number=$(normalize_menu_number "$choice"); then
+                local index=$((font_number - 1))
                 SELECTED_FONTS[index]=${FONT_OPTIONS[index]}
             else
                 alert "Invalid option: $choice. Try again."
