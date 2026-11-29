@@ -1003,16 +1003,17 @@ display_font_menu() {
 
 #######################################
 # Add fonts from an inclusive numeric range to SELECTED_FONTS.
-# Selections already added remain if a later index is out of bounds.
+# The caller discards partial selections on failure.
 # Globals:
 #   FONT_OPTIONS
 #   SELECTED_FONTS
 # Arguments:
 #   Numeric range, such as 1-3.
 # Outputs:
-#   Writes invalid-format and out-of-bounds messages to stdout.
+#   Writes invalid-range diagnostics to stdout.
 # Returns:
-#   1 for invalid format or an out-of-bounds index, 0 otherwise.
+#   1 for an invalid format, descending range, or out-of-bounds index.
+#   0 otherwise.
 #######################################
 parse_range() {
     local font_number
@@ -1024,6 +1025,10 @@ parse_range() {
     IFS='-' read -ra range <<< "$1"
     local range_start=${range[0]}
     local range_end=${range[1]}
+    if ((range_start > range_end)); then
+        alert "Invalid range: $1. Try again."
+        return 1
+    fi
     for ((font_number = range_start; font_number <= range_end; font_number++)); do
         local index=$((font_number - 1))
         if ((index >= 0 && index < ${#FONT_OPTIONS[@]})); then
@@ -1037,7 +1042,7 @@ parse_range() {
 
 #######################################
 # Read menu selections, retrying on invalid choices until input is accepted.
-# Exit with status 0 when the user chooses q.
+# Exit with status 0 on EOF or when the user chooses q.
 # Globals:
 #   FONT_OPTIONS
 #   SELECTED_FONTS
@@ -1052,8 +1057,12 @@ parse_range() {
 handle_user_input() {
     local choice
     while true; do
+        SELECTED_FONTS=()
         local choices
-        read -erp "${ITALIC}${CYAN}Enter font number(s) (e.g. 1,2,3 or 1-3 or 1,3-5): ${RESET}" choices
+        if ! read -erp "${ITALIC}${CYAN}Enter font number(s) (e.g. 1,2,3 or 1-3 or 1,3-5): ${RESET}" choices; then
+            confirm "Goodbye!"
+            exit 0
+        fi
         for choice in $(echo "$choices" | tr ',' ' '); do
             if [[ $choice == "q" ]]; then
                 confirm "Goodbye!"
@@ -1073,6 +1082,24 @@ handle_user_input() {
 }
 
 #######################################
+# Prepare choices for either interactive menu.
+# Globals:
+#   FONT_OPTIONS
+# Arguments:
+#   None
+# Outputs:
+#   Reports when no fonts are eligible and exits 0.
+#######################################
+prepare_font_options() {
+    get_installed_fonts
+    filter_installed_fonts
+    if ((${#FONT_OPTIONS[@]} == 0)); then
+        info "No Nerd Fonts are available to select."
+        exit 0
+    fi
+}
+
+#######################################
 # Show installed fonts and the menu, then collect selections.
 # Arguments:
 #   None
@@ -1080,8 +1107,7 @@ handle_user_input() {
 #   Writes lists and selection messages to stdout and prompts to stderr.
 #######################################
 menu_install() {
-    get_installed_fonts
-    filter_installed_fonts
+    prepare_font_options
 
     display_installed_fonts
     display_font_menu
@@ -1101,14 +1127,16 @@ menu_install() {
 # Arguments:
 #   None
 # Outputs:
-#   Displays the fzf interface; writes missing-dependency errors to stderr.
+#   Displays the fzf interface and reports when no fonts are eligible.
+#   Writes selection and dependency errors to stderr.
+# Returns:
+#   Returns after a successful selection. Exits 0 on cancellation or an
+#   empty eligible list, and 1 on no match or a selector error.
 #######################################
 fzf_install() {
-    local font_name
+    prepare_font_options
     ensure_installed fzf
 
-    get_installed_fonts
-    filter_installed_fonts
     local fzf_header
     fzf_header=$(printf \
         '%sNerd Fonts %s%s\n%s%sTAB selects • ENTER installs • ESC cancels%s' \
@@ -1119,11 +1147,21 @@ fzf_install() {
         --header="$fzf_header" --header-first
         --color 'pointer:green,marker:green'
     )
-    local selected_fonts
-    selected_fonts=$(printf '%s\n' "${FONT_OPTIONS[@]}" | fzf "${fzf_flags[@]}")
-    for font_name in $selected_fonts; do
+    local font_name selected_fonts status=0
+    # Terminal Ctrl-C can also send SIGINT to Bash while fzf is running.
+    trap 'exit 0' INT
+    selected_fonts=$(printf '%s\n' "${FONT_OPTIONS[@]}" | fzf "${fzf_flags[@]}") || status=$?
+    trap handle_interrupt INT
+    case "$status" in
+        0) ;;
+        1) error "No Nerd Fonts matched the fzf search." ;;
+        130) exit 0 ;;
+        *) error "fzf failed (exit status $status)." ;;
+    esac
+    [[ -n "$selected_fonts" ]] || error "fzf returned no font selections."
+    while IFS= read -r font_name; do
         SELECTED_FONTS+=("$font_name")
-    done
+    done <<< "$selected_fonts"
 }
 
 #######################################
