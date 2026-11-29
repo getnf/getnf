@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Offline selector behavior with isolated font paths and mocked installation.
+set -euo pipefail
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+fixture=$(mktemp -d)
+trap 'rm -rf -- "$fixture"' EXIT
+
+for scenario in success cancelled interrupt empty-fzf empty-menu no-match error error-with-output blank menu-rejected-token menu-rejected-range menu-descending-range menu-eof menu-eof-partial; do
+    case_dir="$fixture/$scenario"
+    mkdir -p "$case_dir/home"
+    case "$scenario" in
+        menu-rejected-token) printf '%s\n' '1,9' '2' 'q' ;;
+        menu-rejected-range) printf '%s\n' '1-3' '2' 'q' ;;
+        menu-descending-range) printf '%s\n' '1,2-1' '2' 'q' ;;
+        menu-eof-partial) printf '%s' '1' ;;
+    esac > "$case_dir/input"
+    status=0
+    # Mocks are called indirectly by main.
+    # shellcheck disable=SC2329,SC2034
+    (
+        export HOME="$case_dir/home" XDG_DATA_HOME="$case_dir/data"
+        cd -- "$case_dir"
+        # shellcheck source=/dev/null
+        source <(sed '$d' "$repo_root/getnf")
+        check_dependencies() {
+            FONT_DIR="$case_dir/fonts"
+            DOWNLOAD_DIR="$case_dir/downloads"
+            mkdir -p "$FONT_DIR" "$DOWNLOAD_DIR" "$FONT_RELEASES_DIR"
+        }
+        get_latest_release_version() { RELEASE=v2.0.0; }
+        get_all_fonts() {
+            ALL_FONTS=('Family With Spaces' 'Other\Family')
+            if [[ "$scenario" == empty-* ]]; then
+                ALL_FONTS=(Hack)
+                mkdir "$FONT_DIR/Hack"
+                printf '%s\n' "$RELEASE" > "$(get_font_release_file Hack)"
+            fi
+        }
+        sudo() {
+            touch "$case_dir/unexpected-sudo"
+            return 99
+        }
+        install_font() { printf '%s\n' "$1" >> "$case_dir/installations"; }
+        stty() { printf '24 80\n'; }
+
+        selector_parent=$BASHPID
+        fzf() {
+            cat > "$case_dir/selector-input"
+            case "$scenario" in
+                success) printf '%s\n' 'Family With Spaces' 'Other\Family' ;;
+                cancelled)
+                    printf '%s\n' 'Family With Spaces'
+                    return 130
+                    ;;
+                interrupt)
+                    printf '%s\n' 'Family With Spaces'
+                    kill -s INT "$selector_parent"
+                    return 130
+                    ;;
+                no-match) return 1 ;;
+                error) return 2 ;;
+                error-with-output)
+                    printf '%s\n' 'Family With Spaces'
+                    return 2
+                    ;;
+                blank) return 0 ;;
+                *) return 99 ;;
+            esac
+        }
+        if [[ "$scenario" == empty-menu || "$scenario" == menu-* ]]; then
+            main
+        else
+            main -f
+        fi
+    ) < "$case_dir/input" > "$case_dir/stdout" 2> "$case_dir/stderr" || status=$?
+
+    test ! -e "$case_dir/unexpected-sudo"
+    test ! -e "$case_dir/downloads"
+    if [[ "$scenario" == empty-* || "$scenario" == menu-* ]]; then
+        test ! -e "$case_dir/selector-input"
+    else
+        diff -u <(printf '%s\n' 'Family With Spaces' 'Other\Family') "$case_dir/selector-input"
+    fi
+    if [[ "$scenario" == success ]]; then
+        diff -u "$case_dir/selector-input" "$case_dir/installations"
+    elif [[ "$scenario" == menu-rejected-* || "$scenario" == menu-descending-range ]]; then
+        diff -u <(printf '%s\n' 'Other\Family') "$case_dir/installations"
+    else
+        test ! -e "$case_dir/installations"
+    fi
+
+    case "$scenario" in
+        success | cancelled | interrupt | empty-* | menu-*)
+            test "$status" -eq 0
+            test ! -s "$case_dir/stderr"
+            ;;
+        *)
+            test "$status" -eq 1
+            case "$scenario" in
+                no-match) diagnostic='No Nerd Fonts matched the fzf search.' ;;
+                error*) diagnostic='fzf failed (exit status 2).' ;;
+                blank) diagnostic='fzf returned no font selections.' ;;
+            esac
+            grep -Fxq "$diagnostic" "$case_dir/stderr"
+            ;;
+    esac
+    if [[ "$scenario" == empty-* ]]; then
+        diff -u <(printf '%s\n' 'No Nerd Fonts are available to select.') "$case_dir/stdout"
+    fi
+    case "$scenario" in
+        menu-rejected-token) grep -Fxq 'Invalid option: 9. Try again.' "$case_dir/stdout" ;;
+        menu-rejected-range) grep -Fxq 'Invalid option: 3. Try again.' "$case_dir/stdout" ;;
+        menu-descending-range) grep -Fxq 'Invalid range: 2-1. Try again.' "$case_dir/stdout" ;;
+        menu-eof*) grep -Fxq 'Goodbye!' "$case_dir/stdout" ;;
+    esac
+done
+printf 'fzf exit-status and numbered-menu tests passed\n'
