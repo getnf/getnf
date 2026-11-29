@@ -5,14 +5,22 @@ repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 
-for scenario in success cancelled interrupt empty-fzf empty-menu no-match error error-with-output blank menu-rejected-token menu-rejected-range menu-descending-range menu-eof menu-eof-partial; do
+oversized=18446744073709551617
+for scenario in success cancelled interrupt empty-fzf empty-menu no-match error error-with-output blank \
+    menu-rejected-token menu-rejected-range menu-descending-range menu-eof menu-eof-partial \
+    menu-rejected-arithmetic menu-rejected-oversized menu-decimal; do
     case_dir="$fixture/$scenario"
     mkdir -p "$case_dir/home"
     case "$scenario" in
         menu-rejected-token) printf '%s\n' '1,9' '2' 'q' ;;
-        menu-rejected-range) printf '%s\n' '1-3' '2' 'q' ;;
+        menu-rejected-range) printf '%s\n' '1,1-3' '2' 'q' ;;
         menu-descending-range) printf '%s\n' '1,2-1' '2' 'q' ;;
         menu-eof-partial) printf '%s' '1' ;;
+        menu-rejected-arithmetic) printf '%s\n' '1,1+1' '1,1-1+1' '2' 'q' ;;
+        menu-rejected-oversized)
+            printf '%s\n' "1,$oversized" "1,$oversized-2" "1,1-$oversized" '2' 'q'
+            ;;
+        menu-decimal) printf '%s\n' '08,00008 08-09' ;;
     esac > "$case_dir/input"
     status=0
     # Mocks are called indirectly by main.
@@ -30,6 +38,9 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         get_latest_release_version() { RELEASE=v2.0.0; }
         get_all_fonts() {
             ALL_FONTS=('Family With Spaces' 'Other\Family')
+            if [[ "$scenario" == menu-decimal ]]; then
+                ALL_FONTS=(One Two Three Four Five Six Seven Eight Nine)
+            fi
             if [[ "$scenario" == empty-* ]]; then
                 ALL_FONTS=(Hack)
                 mkdir "$FONT_DIR/Hack"
@@ -85,6 +96,8 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         diff -u "$case_dir/selector-input" "$case_dir/installations"
     elif [[ "$scenario" == menu-rejected-* || "$scenario" == menu-descending-range ]]; then
         diff -u <(printf '%s\n' 'Other\Family') "$case_dir/installations"
+    elif [[ "$scenario" == menu-decimal ]]; then
+        diff -u <(printf '%s\n' Eight Nine) "$case_dir/installations"
     else
         test ! -e "$case_dir/installations"
     fi
@@ -112,6 +125,13 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         menu-rejected-range) grep -Fxq 'Invalid option: 3. Try again.' "$case_dir/stdout" ;;
         menu-descending-range) grep -Fxq 'Invalid range: 2-1. Try again.' "$case_dir/stdout" ;;
         menu-eof*) grep -Fxq 'Goodbye!' "$case_dir/stdout" ;;
+        menu-rejected-arithmetic)
+            grep -Fxq 'Invalid option: 1+1. Try again.' "$case_dir/stdout"
+            grep -Fxq 'Invalid input format: 1-1+1. Expected format: X-Y.' "$case_dir/stdout"
+            ;;
+        menu-rejected-oversized)
+            test "$(grep -Fxc "Invalid option: $oversized. Try again." "$case_dir/stdout")" -eq 3
+            ;;
     esac
 done
 printf 'fzf exit-status and numbered-menu tests passed\n'
