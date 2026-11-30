@@ -25,7 +25,7 @@ for endpoint in release catalog; do
                 return 99
             }
             install_font() { touch "$case_dir/unexpected"; }
-            get_installed_fonts() { touch "$case_dir/unexpected"; }
+            get_installed_catalog_fonts() { touch "$case_dir/unexpected"; }
             curl() {
                 [[ "$*" == *--fail* ]] || return 99
                 local target=catalog

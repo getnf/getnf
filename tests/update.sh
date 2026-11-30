@@ -25,7 +25,15 @@ for global in false true; do
                 [[ "$scenario" != metadata-failure ]] || return 1
                 RELEASE=v2.0.0
             }
-            get_all_fonts() { ALL_FONTS=(Hack); }
+            get_all_fonts() {
+                ALL_FONTS=(Legacy Hack RegularFile)
+                touch "$FONT_DIR/RegularFile"
+                mkdir "$FONT_DIR/Retired"
+                printf '%s\n' v1.0.0 > "$(get_font_release_file Retired)"
+                if [[ "$scenario" == success ]]; then
+                    mkdir "$FONT_DIR/Legacy"
+                fi
+            }
             sudo() {
                 touch "$case_dir/unexpected-sudo"
                 return 99
@@ -69,7 +77,8 @@ for global in false true; do
                 test ! -e "$case_dir/installations"
                 ;;
             metadata-failure) test ! -e "$case_dir/installations" ;;
-            success | failure) test "$(cat "$case_dir/installations")" = Hack ;;
+            success) diff -u <(printf '%s\n' Legacy Hack) "$case_dir/installations" ;;
+            failure) test "$(cat "$case_dir/installations")" = Hack ;;
         esac
     done
 done

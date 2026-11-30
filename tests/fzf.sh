@@ -8,7 +8,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 oversized=18446744073709551617
 for scenario in success cancelled interrupt empty-fzf empty-menu no-match error error-with-output blank \
     menu-rejected-token menu-rejected-range menu-descending-range menu-eof menu-eof-partial \
-    menu-rejected-arithmetic menu-rejected-oversized menu-decimal; do
+    menu-rejected-arithmetic menu-rejected-oversized menu-decimal menu-directory-check; do
     case_dir="$fixture/$scenario"
     mkdir -p "$case_dir/home"
     case "$scenario" in
@@ -21,6 +21,7 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
             printf '%s\n' "1,$oversized" "1,$oversized-2" "1,1-$oversized" '2' 'q'
             ;;
         menu-decimal) printf '%s\n' '08,00008 08-09' ;;
+        menu-directory-check) printf '%s\n' q ;;
     esac > "$case_dir/input"
     status=0
     # Mocks are called indirectly by main.
@@ -45,6 +46,13 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
                 ALL_FONTS=(Hack)
                 mkdir "$FONT_DIR/Hack"
                 printf '%s\n' "$RELEASE" > "$(get_font_release_file Hack)"
+            fi
+            if [[ "$scenario" == menu-directory-check ]]; then
+                ALL_FONTS=(Hack)
+                touch "$FONT_DIR/Hack"
+                mkdir "$FONT_DIR/Retired"
+                printf '%s\n' "$RELEASE" > "$(get_font_release_file Hack)"
+                printf '%s\n' "$RELEASE" > "$(get_font_release_file Retired)"
             fi
         }
         sudo() {
@@ -125,6 +133,12 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         menu-rejected-range) grep -Fxq 'Invalid option: 3. Try again.' "$case_dir/stdout" ;;
         menu-descending-range) grep -Fxq 'Invalid range: 2-1. Try again.' "$case_dir/stdout" ;;
         menu-eof*) grep -Fxq 'Goodbye!' "$case_dir/stdout" ;;
+        menu-directory-check)
+            grep -Fq '1) Hack' "$case_dir/stdout"
+            if grep -Fq 'Installed Nerd Fonts:' "$case_dir/stdout"; then
+                exit 1
+            fi
+            ;;
         menu-rejected-arithmetic)
             grep -Fxq 'Invalid option: 1+1. Try again.' "$case_dir/stdout"
             grep -Fxq 'Invalid input format: 1-1+1. Expected format: X-Y.' "$case_dir/stdout"

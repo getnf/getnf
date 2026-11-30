@@ -40,6 +40,9 @@ jobs:
       - name: Update exit-status checks
         shell: bash
         run: bash tests/update.sh
+      - name: Offline installed-font listing checks
+        shell: bash
+        run: bash tests/listing.sh
       - name: fzf exit-status checks
         shell: bash
         run: bash tests/fzf.sh
