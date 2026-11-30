@@ -1001,7 +1001,7 @@ display_all_fonts() {
 }
 
 #######################################
-# Display numbered font choices in three columns sized for the terminal.
+# Display numbered font choices in up to three columns.
 # Globals:
 #   RELEASE
 #   FONT_OPTIONS
@@ -1011,16 +1011,45 @@ display_all_fonts() {
 #   Writes the menu to stdout.
 #######################################
 display_font_menu() {
-    local font_index
-    local term_width
-    term_width=$(stty size | cut -d ' ' -f 2)
+    local font_index term_width choice
+    local -a choices=()
+    local quit_choice='q) Quit'
+    local longest=${#quit_choice} columns=1
+    for font_index in "${!FONT_OPTIONS[@]}"; do
+        choice="$((font_index + 1))) ${FONT_OPTIONS[$font_index]}"
+        choices+=("$choice")
+        if ((${#choice} > longest)); then
+            longest=${#choice}
+        fi
+    done
+    choices+=("$quit_choice")
+
+    # Include two spaces between columns and leave the final column unpadded.
+    local column_width=$((longest + 2))
+    if read -r _ term_width < <(stty size 2> /dev/null) &&
+        [[ "$term_width" =~ ^[0-9]+$ ]]; then
+        columns=$(((10#$term_width + 2) / column_width))
+        ((columns >= 1)) || columns=1
+        ((columns <= 3)) || columns=3
+    fi
+
+    local rows_per_column=$((${#choices[@]} / columns))
+    local extra_rows=$((${#choices[@]} % columns))
+    local row column cells_in_row
     title "Nerd Fonts ${RELEASE}:"
-    (
-        for font_index in "${!FONT_OPTIONS[@]}"; do
-            printf '%d) %s\n' "$((font_index + 1))" "${FONT_OPTIONS[$font_index]}"
+    # Fill columns top to bottom, with any extra rows in the leftmost columns.
+    for ((row = 0; row < rows_per_column + (extra_rows > 0); row++)); do
+        font_index=$row
+        cells_in_row=$columns
+        if ((row == rows_per_column)); then
+            cells_in_row=$extra_rows
+        fi
+        for ((column = 0; column < cells_in_row - 1; column++)); do
+            printf '%-*s' "$column_width" "${choices[$font_index]}"
+            font_index=$((font_index + rows_per_column + (column < extra_rows)))
         done
-        printf 'q) Quit\n'
-    ) | pr -3 -t -w "$term_width"
+        printf '%s\n' "${choices[$font_index]}"
+    done
 }
 
 #######################################
