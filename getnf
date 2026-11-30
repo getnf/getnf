@@ -595,21 +595,43 @@ get_all_fonts() {
 }
 
 #######################################
-# Set INSTALLED_FONTS to catalog names found in FONT_DIR.
+# Find family directories with a scoped marker or a cached catalog entry.
 # Globals:
 #   FONT_DIR
+#   INSTALLED_FONTS
+# Arguments:
+#   Optional validated catalog, one family per line. Omit for marked families only.
+#######################################
+discover_installed_fonts() {
+    local directory font marker
+    local catalog=$'\n'"${1:-}"$'\n'
+    INSTALLED_FONTS=()
+    for directory in "$FONT_DIR"/*; do
+        [[ -d "$directory" ]] || continue
+        font=${directory##*/}
+        [[ "$font" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.+-]*$ ]] || continue
+        marker=$(get_font_release_file "$font")
+        if [[ -f "$marker" || "$catalog" == *$'\n'"$font"$'\n'* ]]; then
+            INSTALLED_FONTS+=("$font")
+        fi
+    done
+}
+
+#######################################
+# Keep discovered installations that appear in the catalog, in catalog order.
+# Globals:
 #   ALL_FONTS
 #   INSTALLED_FONTS
 # Arguments:
 #   None
 #######################################
-get_installed_fonts() {
+get_installed_catalog_fonts() {
     local font
-    local installed_user_fonts=("$FONT_DIR"/*)
-    installed_user_fonts=("${installed_user_fonts[@]##*/}")
+    discover_installed_fonts "$(printf '%s\n' "${ALL_FONTS[@]}")"
+    local discovered_fonts=" ${INSTALLED_FONTS[*]} "
     INSTALLED_FONTS=()
     for font in "${ALL_FONTS[@]}"; do
-        if [[ " ${installed_user_fonts[*]} " == *" $font "* ]]; then
+        if [[ "$discovered_fonts" == *" $font "* ]]; then
             INSTALLED_FONTS+=("$font")
         fi
     done
@@ -885,7 +907,7 @@ post_install() {
 #######################################
 update_installed_fonts() {
     local font
-    get_installed_fonts
+    get_installed_catalog_fonts
     if [[ ${#INSTALLED_FONTS[@]} -ne 0 ]]; then
         for font in "${INSTALLED_FONTS[@]}"; do
             if ! is_latest_version "$font"; then
@@ -1119,7 +1141,7 @@ handle_user_input() {
 #   Reports when no fonts are eligible and exits 0.
 #######################################
 prepare_font_options() {
-    get_installed_fonts
+    get_installed_catalog_fonts
     filter_installed_fonts
     if ((${#FONT_OPTIONS[@]} == 0)); then
         info "No Nerd Fonts are available to select."
@@ -1218,7 +1240,7 @@ main() {
     local display_all_fonts='false'
     local install_with_fzf='false'
     local install_font_names=''
-    local option font
+    local option font catalog
     local -a installed_fonts=() failed_fonts=()
 
     trap cleanup EXIT
@@ -1254,12 +1276,15 @@ main() {
         exit $?
     fi
 
-    check_dependencies || return 1
-    get_latest_release_version || return 1
-    get_all_fonts || return 1
-
     if [[ "$display_installed_fonts" == "true" ]]; then
-        get_installed_fonts
+        get_font_dir
+        catalog=''
+        if [[ -f "$ALL_FONTS_FILE" ]]; then
+            if ! catalog=$(cat "$ALL_FONTS_FILE" 2> /dev/null) || ! valid_font_catalog "$catalog"; then
+                catalog=''
+            fi
+        fi
+        discover_installed_fonts "$catalog"
         if ! display_installed_fonts; then
             if [[ "$OPERATE_GLOBALLY" == "true" ]]; then
                 info "No globally installed Nerd Fonts found."
@@ -1269,6 +1294,10 @@ main() {
         fi
         exit 0
     fi
+
+    check_dependencies || return 1
+    get_latest_release_version || return 1
+    get_all_fonts || return 1
 
     if [[ "$display_all_fonts" == "true" ]]; then
         display_all_fonts
