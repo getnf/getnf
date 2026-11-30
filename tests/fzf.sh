@@ -8,7 +8,8 @@ trap 'rm -rf -- "$fixture"' EXIT
 oversized=18446744073709551617
 for scenario in success cancelled interrupt empty-fzf empty-menu no-match error error-with-output blank \
     menu-rejected-token menu-rejected-range menu-descending-range menu-eof menu-eof-partial \
-    menu-rejected-arithmetic menu-rejected-oversized menu-decimal menu-directory-check; do
+    menu-rejected-arithmetic menu-rejected-oversized menu-decimal menu-directory-check \
+    menu-wide menu-medium menu-narrow menu-no-width; do
     case_dir="$fixture/$scenario"
     mkdir -p "$case_dir/home"
     case "$scenario" in
@@ -21,7 +22,7 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
             printf '%s\n' "1,$oversized" "1,$oversized-2" "1,1-$oversized" '2' 'q'
             ;;
         menu-decimal) printf '%s\n' '08,00008 08-09' ;;
-        menu-directory-check) printf '%s\n' q ;;
+        menu-directory-check | menu-wide | menu-medium | menu-narrow | menu-no-width) printf '%s\n' q ;;
     esac > "$case_dir/input"
     status=0
     # Mocks are called indirectly by main.
@@ -39,6 +40,9 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         get_latest_release_version() { RELEASE=v2.0.0; }
         get_all_fonts() {
             ALL_FONTS=('Family With Spaces' 'Other\Family')
+            if [[ "$scenario" == menu-wide ]]; then
+                ALL_FONTS+=(Hack Hasklig Iosevka Meslo)
+            fi
             if [[ "$scenario" == menu-decimal ]]; then
                 ALL_FONTS=(One Two Three Four Five Six Seven Eight Nine)
             fi
@@ -60,7 +64,17 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
             return 99
         }
         install_font() { printf '%s\n' "$1" >> "$case_dir/installations"; }
-        stty() { printf '24 80\n'; }
+        stty() {
+            case "$scenario" in
+                menu-medium) printf '24 44\n' ;;
+                menu-narrow) printf '24 30\n' ;;
+                menu-no-width)
+                    printf '%s\n' 'stty: terminal width unavailable' >&2
+                    return 1
+                    ;;
+                *) printf '24 80\n' ;;
+            esac
+        }
 
         selector_parent=$BASHPID
         fzf() {
@@ -138,6 +152,21 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
             if grep -Fq 'Installed Nerd Fonts:' "$case_dir/stdout"; then
                 exit 1
             fi
+            ;;
+        menu-wide | menu-medium | menu-narrow | menu-no-width)
+            diff -u <(
+                printf '\nNerd Fonts v2.0.0:\n'
+                case "$scenario" in
+                    menu-wide)
+                        printf '%-23s%-23s%s\n' '1) Family With Spaces' '4) Hasklig' '6) Meslo' \
+                            '2) Other\Family' '5) Iosevka' 'q) Quit'
+                        printf '%s\n' '3) Hack'
+                        ;;
+                    menu-medium) printf '%-23s%s\n%s\n' '1) Family With Spaces' 'q) Quit' '2) Other\Family' ;;
+                    *) printf '%s\n' '1) Family With Spaces' '2) Other\Family' 'q) Quit' ;;
+                esac
+                printf '%s\n' 'Goodbye!'
+            ) "$case_dir/stdout"
             ;;
         menu-rejected-arithmetic)
             grep -Fxq 'Invalid option: 1+1. Try again.' "$case_dir/stdout"
