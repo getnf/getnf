@@ -19,10 +19,9 @@ readonly ON_MAC
 
 readonly GETNF_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/getnf"
 readonly FONT_RELEASES_DIR="$GETNF_DIR/releases"
-readonly RELEASE_FILE="$GETNF_DIR/release.txt"
-readonly ALL_FONTS_FILE="$GETNF_DIR/all_fonts.txt"
+readonly RELEASE_CATALOG_FILE="$GETNF_DIR/all_fonts.txt"
 
-NEW_RELEASE_AVAILABLE='false'
+RELEASE_CATALOG=''
 OPERATE_GLOBALLY='false'
 KEEP_FONT_ARCHIVES='false'
 INCLUDE_INSTALLED_FONTS='false'
@@ -410,45 +409,6 @@ check_dependencies() {
 }
 
 #######################################
-# Fetch RELEASE and set NEW_RELEASE_AVAILABLE by comparing the cache.
-# Leave release-marker persistence to get_all_fonts after catalog refresh.
-# Globals:
-#   NERDFONTSAPI
-#   RELEASE_FILE
-#   RELEASE
-#   NEW_RELEASE_AVAILABLE
-# Arguments:
-#   None
-# Outputs:
-#   Writes request and validation errors to stderr.
-# Returns:
-#   0 on success, nonzero on request failure, unusable data, or read failure.
-#######################################
-get_latest_release_version() {
-    local response current_release
-    response=$(curl --fail --silent --show-error "$NERDFONTSAPI/releases/latest") || {
-        alert "Could not fetch latest release metadata." >&2
-        return 1
-    }
-    RELEASE=$(printf '%s\n' "$response" |
-        awk -v RS=',' -F'"' '/"tag_name"[[:space:]]*:/ {print $4}')
-    # These are parsed-value checks, not structural JSON validation.
-    if [[ ! "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
-        alert "Unusable release metadata." >&2
-        return 1
-    fi
-    current_release=''
-    if [[ -f "$RELEASE_FILE" ]]; then
-        current_release=$(cat "$RELEASE_FILE") || return 1
-    fi
-    NEW_RELEASE_AVAILABLE='false'
-    if [[ "$current_release" != "$RELEASE" ]]; then
-        NEW_RELEASE_AVAILABLE='true'
-    fi
-    # Persist only after the catalog refresh succeeds (see get_all_fonts).
-}
-
-#######################################
 # Get the installation-record path for a font in the selected scope.
 # Globals:
 #   OPERATE_GLOBALLY
@@ -489,30 +449,74 @@ is_latest_version() {
 }
 
 #######################################
-# Fetch the master-branch catalog and replace its cache after value checks.
+# Fetch the latest release tag and the families with downloadable archives.
 # Globals:
 #   NERDFONTSAPI
-#   ALL_FONTS_FILE
+#   NERDFONTSREPO
+#   RELEASE
+#   RELEASE_CATALOG
 # Arguments:
 #   None
-# Outputs:
-#   Writes request, validation, and persistence errors to stderr.
 # Returns:
-#   0 on success, nonzero on request, validation, or persistence failure.
+#   Nonzero on request failure or unusable metadata.
 #######################################
-create_all_fonts_file() {
-    local response font_list
-    response=$(curl --fail --silent --show-error "$NERDFONTSAPI/contents/patched-fonts?ref=master") || {
-        alert "Could not fetch font catalog." >&2
+fetch_release_catalog() {
+    local response
+    response=$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 --retry 0 \
+        "$NERDFONTSAPI/releases/latest") || {
+        alert "Could not fetch latest release metadata." >&2
         return 1
     }
-    font_list=$(printf '%s\n' "$response" |
-        awk -v RS=',' -F'"' '/"name"[[:space:]]*:/ {print $4}')
-    if ! valid_font_catalog "$font_list"; then
-        alert "Unusable font catalog." >&2
+    # Check the outer delimiters before extracting fields.
+    if [[ ! "$response" =~ ^[[:space:]]*\{.*\}[[:space:]]*$ ]]; then
+        alert "Unusable release metadata." >&2
         return 1
     fi
-    replace_metadata_file "$ALL_FONTS_FILE" "$font_list"
+    RELEASE=$(printf '%s\n' "$response" |
+        awk -v RS=',' -F'"' '/^[[:space:]{]*"tag_name"[[:space:]]*:/ {print $4}') || return 1
+    if ! valid_release_tag "$RELEASE"; then
+        alert "Unusable release metadata." >&2
+        return 1
+    fi
+
+    # Match the same release download URLs used by install_font.
+    RELEASE_CATALOG=$(printf '%s\n' "$response" |
+        awk -v RS=',' -F'"' -v prefix="$NERDFONTSREPO/releases/download/$RELEASE/" '
+            /^[[:space:][{]*"browser_download_url"[[:space:]]*:/ &&
+            index($4, prefix) == 1 && $4 ~ /[.]tar[.]xz$/ {
+                print substr($4, length(prefix) + 1, length($4) - length(prefix) - 7)
+            }') || return 1
+    if ! valid_font_catalog "$RELEASE_CATALOG"; then
+        alert "Unusable font catalog for $RELEASE." >&2
+        return 1
+    fi
+    RELEASE_CATALOG=$(printf '%s\n' "$RELEASE_CATALOG" | LC_ALL=C sort -u)
+}
+
+valid_release_tag() {
+    [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+}
+
+#######################################
+# Load a validated release and catalog from one cache snapshot.
+#######################################
+read_release_catalog() {
+    local cached tag catalog
+    [[ -f "$RELEASE_CATALOG_FILE" ]] &&
+        cached=$(cat "$RELEASE_CATALOG_FILE" 2> /dev/null) || return 1
+    [[ "$cached" == *$'\n'* ]] || return 1
+    tag=${cached%%$'\n'*}
+    catalog=${cached#*$'\n'}
+    valid_release_tag "$tag" && valid_font_catalog "$catalog" || return 1
+    RELEASE=$tag
+    RELEASE_CATALOG=$catalog
+}
+
+#######################################
+# Keep the release tag and names together in a single atomic replacement.
+#######################################
+save_release_catalog() {
+    replace_metadata_file "$RELEASE_CATALOG_FILE" "$RELEASE"$'\n'"$RELEASE_CATALOG"
 }
 
 #######################################
@@ -557,41 +561,15 @@ replace_metadata_file() {
 }
 
 #######################################
-# Load ALL_FONTS, refreshing a missing or unusable catalog when needed.
-# Save a changed release marker only after the catalog is ready.
-# Globals:
-#   ALL_FONTS_FILE
-#   NEW_RELEASE_AVAILABLE
-#   RELEASE_FILE
-#   RELEASE
-#   ALL_FONTS
-# Arguments:
-#   None
-# Outputs:
-#   Writes refresh and persistence errors to stderr.
-# Returns:
-#   0 on success, nonzero if reading, refresh, or persistence fails.
+# Save the selected release catalog and load its names into ALL_FONTS.
 #######################################
-get_all_fonts() {
-    local line catalog
-    catalog=''
-    if [[ -f "$ALL_FONTS_FILE" ]]; then
-        catalog=$(cat "$ALL_FONTS_FILE") || return 1
-    fi
-    if [[ "$NEW_RELEASE_AVAILABLE" == "true" ]] || ! valid_font_catalog "$catalog"; then
-        create_all_fonts_file || return 1
-        catalog=$(cat "$ALL_FONTS_FILE") || return 1
-        valid_font_catalog "$catalog" || return 1
-    fi
-    if [[ "$NEW_RELEASE_AVAILABLE" == "true" ]]; then
-        replace_metadata_file "$RELEASE_FILE" "$RELEASE" || return 1
-    fi
+save_and_load_catalog() {
+    save_release_catalog || return 1
+    local line
     ALL_FONTS=()
-    # Use read instead of mapfile for macOS Bash 3.2 compatibility.
-    # mapfile -t ALL_FONTS < "$ALL_FONTS_FILE" # not available on mac
     while IFS= read -r line; do
         ALL_FONTS+=("$line")
-    done <<< "$catalog"
+    done <<< "$RELEASE_CATALOG"
 }
 
 #######################################
@@ -986,18 +964,22 @@ display_getnf_version() {
 }
 
 #######################################
-# Display the cached font catalog with the selected release as its heading.
-# Globals:
-#   RELEASE
-#   ALL_FONTS_FILE
-# Arguments:
-#   None
-# Outputs:
-#   Writes the heading and catalog to stdout; read errors go to stderr.
+# List the latest release assets or a previously saved release catalog.
 #######################################
 display_all_fonts() {
-    title "Nerd Fonts ${RELEASE}:"
-    cat "$ALL_FONTS_FILE"
+    if fetch_release_catalog; then
+        if mkdir -p "$GETNF_DIR" 2> /dev/null; then
+            save_release_catalog || true
+        else
+            alert "Could not create catalog cache directory: $GETNF_DIR" >&2
+        fi
+    elif read_release_catalog; then
+        alert "Using cached font catalog, which may be stale." >&2
+    else
+        alert "Could not refresh the font catalog and no usable cached release catalog is available. Run getnf -L when online to refresh it." >&2
+        return 1
+    fi
+    title "Nerd Fonts $RELEASE:" && printf '%s\n' "$RELEASE_CATALOG"
 }
 
 #######################################
@@ -1308,10 +1290,8 @@ main() {
     if [[ "$display_installed_fonts" == "true" ]]; then
         get_font_dir
         catalog=''
-        if [[ -f "$ALL_FONTS_FILE" ]]; then
-            if ! catalog=$(cat "$ALL_FONTS_FILE" 2> /dev/null) || ! valid_font_catalog "$catalog"; then
-                catalog=''
-            fi
+        if read_release_catalog; then
+            catalog=$RELEASE_CATALOG
         fi
         discover_installed_fonts "$catalog"
         if ! display_installed_fonts; then
@@ -1324,14 +1304,14 @@ main() {
         exit 0
     fi
 
-    check_dependencies || return 1
-    get_latest_release_version || return 1
-    get_all_fonts || return 1
-
     if [[ "$display_all_fonts" == "true" ]]; then
         display_all_fonts
-        exit 0
+        return $?
     fi
+
+    check_dependencies || return 1
+    fetch_release_catalog || return 1
+    save_and_load_catalog || return 1
 
     SELECTED_FONTS=()
     if [[ "$update_installed_fonts" == "true" ]]; then
