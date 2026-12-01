@@ -27,11 +27,7 @@ for platform in Linux Darwin; do
                     " $* " == *' --speed-time 120 '* &&
                     " $* " == *' --retry 0 '* &&
                     " $* " != *' --max-time '* ]] || return 99
-                if [[ "$platform" == Linux ]]; then
-                    [[ " $* " == *' --silent '* ]] || return 99
-                else
-                    [[ " $* " == *' --progress-bar '* ]] || return 99
-                fi
+                [[ " $* " == *' --silent '* && " $* " != *' --progress-bar '* ]] || return 99
                 while [[ "$1" != --output ]]; do shift; done
                 printf partial > "$2"
                 return "$curl_status"
@@ -41,8 +37,7 @@ for platform in Linux Darwin; do
                 return 99
             }
             # Output/return status are under test; animation mechanics are not.
-            start_loading_animation() { touch "$case_dir/animation-active"; }
-            stop_loading_animation() { rm -f "$case_dir/animation-active"; }
+            start_loading_animation() { touch "$case_dir/animation-started"; }
             # shellcheck disable=SC2034
             RELEASE=vTEST DOWNLOAD_DIR="$case_dir"
             download_font Hack
@@ -70,8 +65,8 @@ for platform in Linux Darwin; do
             echo "FAIL: $platform/curl=$curl_status printed Done" >&2
             failures=$((failures + 1))
         fi
-        if [[ -e "$case_dir/animation-active" ]]; then
-            echo "FAIL: $platform/curl=$curl_status left the animation running" >&2
+        if [[ -e "$case_dir/animation-started" ]] || grep -q $'\033' "$case_dir/output"; then
+            echo "FAIL: $platform/curl=$curl_status used terminal controls in redirected output" >&2
             failures=$((failures + 1))
         fi
     done
@@ -220,7 +215,7 @@ for keep_archives in false true; do
 done
 
 # Private staging must never expose partial data as a completed archive.
-# Platform curl/progress paths and CLI retention are covered above. Exercise
+# Redirected output and CLI retention are covered above. Exercise
 # shared staging failures once, and partial/signal cleanup in both retention modes.
 platform=Linux
 for fixture_case in true-success true-promotion true-directory true-staging \
