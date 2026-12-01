@@ -38,15 +38,15 @@ RED=''
 GREEN=''
 RESET=''
 ITALIC=''
-if command -v tput > /dev/null && [[ -t 1 ]]; then
-    # Use terminal capabilities for colors rather than hard-coded escapes.
-    # Colors: https://www.ditig.com/publications/256-colors-cheat-sheet
-    OLIVE=$(tput setaf 3)
-    CYAN=$(tput setaf 6)
-    RED=$(tput setaf 9)
-    GREEN=$(tput setaf 2)
-    RESET=$(tput sgr0)
-    ITALIC=$'\e[3m'
+if [[ -t 1 || -t 2 ]] && command -v tput > /dev/null; then
+    # A reset is required before emitting any styling.
+    if RESET=$(tput sgr0 2> /dev/null) && [[ -n "$RESET" ]]; then
+        OLIVE=$(tput setaf 3 2> /dev/null) || OLIVE=''
+        CYAN=$(tput setaf 6 2> /dev/null) || CYAN=''
+        RED=$(tput setaf 9 2> /dev/null) || RED=''
+        GREEN=$(tput setaf 2 2> /dev/null) || GREEN=''
+        ITALIC=$(tput sitm 2> /dev/null) || ITALIC=''
+    fi
 fi
 readonly OLIVE CYAN RED GREEN RESET ITALIC
 
@@ -98,16 +98,35 @@ info() {
     printf '%s\n' "$1"
 }
 
+#######################################
+# Apply styling only when the output destination is a terminal.
+# Globals:
+#   RESET
+# Arguments:
+#   Terminal style sequence, or an empty string.
+#   Message text, with printf backslash escapes supported.
+# Outputs:
+#   Writes the message to stdout.
+#######################################
+styled_line() {
+    if [[ -t 1 && -n "$1" ]]; then
+        printf '%s%b%s\n' "$1" "$2" "$RESET"
+    else
+        printf '%b\n' "$2"
+    fi
+}
+
 title() {
-    printf '\n%s%b%s\n' "$OLIVE" "$1" "$RESET"
+    printf '\n'
+    styled_line "$OLIVE" "$1"
 }
 
 confirm() {
-    printf '%s%b%s\n' "$GREEN" "$1" "$RESET"
+    styled_line "$GREEN" "$1"
 }
 
 alert() {
-    printf '%s%b%s\n' "$RED" "$1" "$RESET"
+    styled_line "$RED" "$1" >&2
 }
 
 #######################################
@@ -118,7 +137,7 @@ alert() {
 #   Writes the message to stderr.
 #######################################
 error() {
-    alert "$1" >&2
+    alert "$1"
     exit 1
 }
 
@@ -130,7 +149,7 @@ error() {
 #   Writes the error and help to stderr.
 #######################################
 usage_error() {
-    alert "$1" >&2
+    alert "$1"
     printf '\n' >&2
     display_help >&2
     exit 1
@@ -194,7 +213,7 @@ play_loading_animation_loop() {
 #   Hides the cursor when stdout is a terminal.
 #######################################
 start_loading_animation() {
-    if command -v tput > /dev/null && [[ -t 1 ]]; then
+    if [[ -t 1 ]] && command -v tput > /dev/null; then
         tput civis # Hide the terminal cursor.
     fi
     play_loading_animation_loop &
@@ -221,23 +240,23 @@ stop_loading_animation() {
     wait "$LOADING_ANIMATION_PID" &> /dev/null
     LOADING_ANIMATION_PID=''
     LOADING_ANIMATION_ACTIVE='false'
-    if command -v tput > /dev/null && [[ -t 1 ]]; then
+    if [[ -t 1 ]] && command -v tput > /dev/null; then
         tput cnorm # Restore the terminal cursor.
     fi
 }
 
 handle_interrupt() {
-    alert '\nInterrupted. Exiting.' >&2
+    alert '\nInterrupted. Exiting.'
     exit 130
 }
 
 handle_termination() {
-    alert '\nTerminated. Exiting.' >&2
+    alert '\nTerminated. Exiting.'
     exit 143
 }
 
 handle_hangup() {
-    alert '\nTerminal disconnected. Exiting.' >&2
+    alert '\nTerminal disconnected. Exiting.'
     exit 129
 }
 
@@ -302,11 +321,11 @@ init_download_dir() {
     if [[ "$KEEP_FONT_ARCHIVES" == "true" ]]; then
         if command -v xdg-user-dir > /dev/null; then
             download_dir=$(xdg-user-dir DOWNLOAD) || {
-                alert "Could not determine the download directory." >&2
+                alert "Could not determine the download directory."
                 return 1
             }
             [[ -n "$download_dir" ]] || {
-                alert "The download directory is empty." >&2
+                alert "The download directory is empty."
                 return 1
             }
             download_dir="$download_dir/getnf"
@@ -314,12 +333,12 @@ init_download_dir() {
             download_dir="$HOME/Downloads/getnf"
         fi
         mkdir -p "$download_dir" || {
-            alert "Could not create download directory: $download_dir" >&2
+            alert "Could not create download directory: $download_dir"
             return 1
         }
     else
         download_dir=$(mktemp -d "${TMPDIR:-/tmp}/getnf.XXXXXX") || {
-            alert "Could not create temporary download directory in ${TMPDIR:-/tmp}." >&2
+            alert "Could not create temporary download directory in ${TMPDIR:-/tmp}."
             return 1
         }
     fi
@@ -344,17 +363,17 @@ create_dirs() {
     get_font_dir
     if [[ "$OPERATE_GLOBALLY" == "true" ]]; then
         sudo mkdir -p "$FONT_DIR" || {
-            alert "Could not create global font directory: $FONT_DIR" >&2
+            alert "Could not create global font directory: $FONT_DIR"
             return 1
         }
     else
         mkdir -p "$FONT_DIR" || {
-            alert "Could not create font directory: $FONT_DIR" >&2
+            alert "Could not create font directory: $FONT_DIR"
             return 1
         }
     fi
     mkdir -p "$FONT_RELEASES_DIR" || {
-        alert "Could not create font state directory: $FONT_RELEASES_DIR" >&2
+        alert "Could not create font state directory: $FONT_RELEASES_DIR"
         return 1
     }
 }
@@ -464,18 +483,18 @@ fetch_release_catalog() {
     local response
     response=$(curl --fail --silent --show-error --connect-timeout 10 --max-time 30 --retry 0 \
         "$NERDFONTSAPI/releases/latest") || {
-        alert "Could not fetch latest release metadata." >&2
+        alert "Could not fetch latest release metadata."
         return 1
     }
     # Check the outer delimiters before extracting fields.
     if [[ ! "$response" =~ ^[[:space:]]*\{.*\}[[:space:]]*$ ]]; then
-        alert "Unusable release metadata." >&2
+        alert "Unusable release metadata."
         return 1
     fi
     RELEASE=$(printf '%s\n' "$response" |
         awk -v RS=',' -F'"' '/^[[:space:]{]*"tag_name"[[:space:]]*:/ {print $4}') || return 1
     if ! valid_release_tag "$RELEASE"; then
-        alert "Unusable release metadata." >&2
+        alert "Unusable release metadata."
         return 1
     fi
 
@@ -487,7 +506,7 @@ fetch_release_catalog() {
                 print substr($4, length(prefix) + 1, length($4) - length(prefix) - 7)
             }') || return 1
     if ! valid_font_catalog "$RELEASE_CATALOG"; then
-        alert "Unusable font catalog for $RELEASE." >&2
+        alert "Unusable font catalog for $RELEASE."
         return 1
     fi
     RELEASE_CATALOG=$(printf '%s\n' "$RELEASE_CATALOG" | LC_ALL=C sort -u)
@@ -499,6 +518,14 @@ valid_release_tag() {
 
 #######################################
 # Load a validated release and catalog from one cache snapshot.
+# Globals:
+#   RELEASE_CATALOG_FILE
+#   RELEASE
+#   RELEASE_CATALOG
+# Arguments:
+#   None
+# Returns:
+#   1 if the cache cannot be read or validated.
 #######################################
 read_release_catalog() {
     local cached tag catalog
@@ -514,6 +541,12 @@ read_release_catalog() {
 
 #######################################
 # Keep the release tag and names together in a single atomic replacement.
+# Globals:
+#   RELEASE_CATALOG_FILE
+#   RELEASE
+#   RELEASE_CATALOG
+# Arguments:
+#   None
 #######################################
 save_release_catalog() {
     replace_metadata_file "$RELEASE_CATALOG_FILE" "$RELEASE"$'\n'"$RELEASE_CATALOG"
@@ -549,19 +582,26 @@ valid_font_catalog() {
 replace_metadata_file() {
     local temporary
     temporary=$(mktemp "$1.tmp.XXXXXX") && [[ -n "$temporary" ]] || {
-        alert "Could not stage metadata: $1" >&2
+        alert "Could not stage metadata: $1"
         return 1
     }
     if [[ -d "$1" ]] || ! printf '%s\n' "$2" > "$temporary" ||
         ! mv -f -- "$temporary" "$1"; then
         rm -f -- "$temporary"
-        alert "Could not save metadata: $1" >&2
+        alert "Could not save metadata: $1"
         return 1
     fi
 }
 
 #######################################
 # Save the selected release catalog and load its names into ALL_FONTS.
+# Globals:
+#   RELEASE_CATALOG
+#   ALL_FONTS
+# Arguments:
+#   None
+# Returns:
+#   1 if saving the catalog fails.
 #######################################
 save_and_load_catalog() {
     save_release_catalog || return 1
@@ -649,8 +689,7 @@ filter_installed_fonts() {
 #   NERDFONTSREPO
 #   RELEASE
 #   ON_MAC
-#   GREEN
-#   RESET
+#   TERM
 # Arguments:
 #   Font name.
 # Outputs:
@@ -660,32 +699,43 @@ filter_installed_fonts() {
 #######################################
 download_font() {
     local status=0 staging_dir
+    local show_spinner=false show_progress_bar=false
     # Bound connection and stalled-transfer waits without capping large downloads.
     # Do not restart failed archives, including when curl config enables retries.
     local opts=("--fail" "--show-error" "--location"
         "--connect-timeout" "15" "--speed-limit" "1" "--speed-time" "120" "--retry" "0")
     staging_dir=$(mktemp -d "$DOWNLOAD_DIR/.getnf-download.XXXXXX") || {
-        alert "Could not create private archive staging directory." >&2
+        alert "Could not create private archive staging directory."
         return 1
     }
     DOWNLOAD_STAGING_DIR=$staging_dir
     opts+=("--output" "$DOWNLOAD_STAGING_DIR/archive.partial")
-    if [[ $ON_MAC == "false" ]]; then
+    if [[ -t 1 && $ON_MAC == "false" && -n ${TERM:-} && $TERM != dumb ]]; then
+        show_spinner=true
+    elif [[ -t 2 && $ON_MAC == "true" ]]; then
+        # TODO: figure out how to disable messages about bg process termination
+        show_progress_bar=true
+    fi
+    if [[ $show_progress_bar == "true" ]]; then
+        opts+=("--no-silent" "--progress-bar")
+        # Older curl versions do not recognize --progress-meter.
+        if curl -q --progress-meter --version > /dev/null 2>&1; then
+            opts+=("--progress-meter")
+        fi
+    else
         opts+=("--silent")
+    fi
+    if [[ $show_spinner == "true" ]]; then
         echo -n "Downloading $1...  "
         start_loading_animation
     else
-        # TODO: figure out how to disable messages about bg process termination
-        opts+=("--progress-bar")
-        info "Downloading $1... "
+        info "Downloading $1..."
     fi
     curl "${opts[@]}" "$NERDFONTSREPO/releases/download/$RELEASE/$1.tar.xz" || status=$?
-    if [[ $ON_MAC == "false" ]]; then
-        stop_loading_animation
-    fi
+    stop_loading_animation
     if ((status == 0)); then
         if [[ -d "$DOWNLOAD_DIR/$1.tar.xz" ]]; then
-            alert "Archive destination is a directory: $DOWNLOAD_DIR/$1.tar.xz" >&2
+            alert "Archive destination is a directory: $DOWNLOAD_DIR/$1.tar.xz"
             status=1
         else
             mv -f -- "$DOWNLOAD_STAGING_DIR/archive.partial" "$DOWNLOAD_DIR/$1.tar.xz" || status=$?
@@ -694,13 +744,14 @@ download_font() {
     rm -rf -- "$DOWNLOAD_STAGING_DIR" || return 1
     DOWNLOAD_STAGING_DIR=''
     ((status == 0)) || return "$status"
-    if [[ $ON_MAC == "false" ]]; then
-        confirm "Done"
-    else
+    # Redraw only when the status and the progress bar share a terminal.
+    if [[ -t 1 && $show_progress_bar == "true" && -n ${TERM:-} && $TERM != dumb &&
+        /dev/fd/1 -ef /dev/fd/2 ]]; then
         erase_line
         erase_line
-        echo "Downloading $1... ${GREEN}Done${RESET}"
+        printf 'Downloading %s... ' "$1"
     fi
+    confirm "Done"
 }
 
 #######################################
@@ -718,7 +769,7 @@ download_font() {
 extract_font() {
     tar -tf "$1.tar.xz" > /dev/null || {
         local status=$?
-        alert "Cannot read archive for $1." >&2
+        alert "Cannot read archive for $1."
         return "$status"
     }
     echo -n "Installing $1... "
@@ -965,18 +1016,28 @@ display_getnf_version() {
 
 #######################################
 # List the latest release assets or a previously saved release catalog.
+# Globals:
+#   GETNF_DIR
+#   RELEASE
+#   RELEASE_CATALOG
+# Arguments:
+#   None
+# Outputs:
+#   Writes the catalog to stdout and diagnostics to stderr.
+# Returns:
+#   1 if no usable catalog is available.
 #######################################
 display_all_fonts() {
     if fetch_release_catalog; then
         if mkdir -p "$GETNF_DIR" 2> /dev/null; then
             save_release_catalog || true
         else
-            alert "Could not create catalog cache directory: $GETNF_DIR" >&2
+            alert "Could not create catalog cache directory: $GETNF_DIR"
         fi
     elif read_release_catalog; then
-        alert "Using cached font catalog, which may be stale." >&2
+        alert "Using cached font catalog, which may be stale."
     else
-        alert "Could not refresh the font catalog and no usable cached release catalog is available. Run getnf -L when online to refresh it." >&2
+        alert "Could not refresh the font catalog and no usable cached release catalog is available. Run getnf -L when online to refresh it."
         return 1
     fi
     title "Nerd Fonts $RELEASE:" && printf '%s\n' "$RELEASE_CATALOG"
@@ -1068,7 +1129,7 @@ normalize_menu_number() {
 # Arguments:
 #   Numeric range, such as 1-3.
 # Outputs:
-#   Writes invalid-range diagnostics to stdout.
+#   Writes invalid-range diagnostics to stderr.
 # Returns:
 #   1 for an invalid format, descending range, or out-of-bounds index.
 #   0 otherwise.
@@ -1111,15 +1172,25 @@ parse_range() {
 # Arguments:
 #   None
 # Outputs:
-#   Writes prompts to stderr and selection messages to stdout.
+#   Writes prompts and validation messages to stderr.
+#   Writes the farewell to stdout.
 #######################################
 handle_user_input() {
     local choice font_number
     local -a tokens
+    local -a read_options=()
+    local prompt='Enter font number(s) (e.g. 1,2,3 or 1-3 or 1,3-5): '
+    if [[ -t 0 && -t 2 ]]; then
+        read_options+=(-e)
+        if [[ -n "${ITALIC}${CYAN}" ]]; then
+            # Tell Readline the styling takes up no columns.
+            prompt=$'\001'"${ITALIC}${CYAN}"$'\002'"${prompt}"$'\001'"${RESET}"$'\002'
+        fi
+    fi
     while true; do
         SELECTED_FONTS=()
         local choices
-        if ! read -erp "${ITALIC}${CYAN}Enter font number(s) (e.g. 1,2,3 or 1-3 or 1,3-5): ${RESET}" choices; then
+        if ! read -r "${read_options[@]}" -p "$prompt" choices; then
             confirm "Goodbye!"
             exit 0
         fi
@@ -1165,7 +1236,8 @@ prepare_font_options() {
 # Arguments:
 #   None
 # Outputs:
-#   Writes lists and selection messages to stdout and prompts to stderr.
+#   Writes lists and selection messages to stdout.
+#   Writes prompts and validation diagnostics to stderr.
 #######################################
 menu_install() {
     prepare_font_options
@@ -1199,9 +1271,13 @@ fzf_install() {
     ensure_installed fzf
 
     local fzf_header
+    local -a header_style=('' '' '' '')
+    if [[ -t 1 ]]; then
+        header_style=("$OLIVE" "$RESET" "${ITALIC}${CYAN}" "$RESET")
+    fi
     fzf_header=$(printf \
-        '%sNerd Fonts %s%s\n%s%sTAB selects • ENTER installs • ESC cancels%s' \
-        "$OLIVE" "$RELEASE" "$RESET" "$ITALIC" "$CYAN" "$RESET")
+        '%sNerd Fonts %s%s\n%sTAB selects • ENTER installs • ESC cancels%s' \
+        "${header_style[0]}" "$RELEASE" "${header_style[1]}" "${header_style[2]}" "${header_style[3]}")
     local fzf_flags=(
         --multi --cycle
         --height=~80% --min-height=12 --layout=reverse --border
@@ -1234,12 +1310,13 @@ fzf_install() {
 #   OPERATE_GLOBALLY
 #   OPTARG
 #   OPTIND
+#   RELEASE_CATALOG
 #   SELECTED_FONTS
 # Arguments:
 #   Command-line options and font selections.
 # Outputs:
-#   Writes status, listings, and menu validation messages to stdout.
-#   Other errors and input prompts go to stderr.
+#   Writes status and listings to stdout.
+#   Diagnostics and input prompts go to stderr.
 # Returns:
 #   0 on success, nonzero on startup failure; dispatched paths may exit.
 #######################################
