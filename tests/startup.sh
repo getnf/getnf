@@ -48,8 +48,8 @@ for global in false true; do
                     touch "$case_dir/unexpected"
                     return 99
                 }
-                get_latest_release_version() { touch "$case_dir/unexpected"; }
-                get_all_fonts() { touch "$case_dir/unexpected"; }
+                fetch_release_catalog() { touch "$case_dir/unexpected"; }
+                save_and_load_catalog() { touch "$case_dir/unexpected"; }
                 install_font() { touch "$case_dir/unexpected"; }
                 args=(-i Hack)
                 [[ "$global" == false ]] || args+=(-g)

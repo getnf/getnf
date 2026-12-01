@@ -64,9 +64,10 @@ check_listing $'\nInstalled Nerd Fonts (globally):\nGlobalOnly - v4\nHack - v2' 
 
 printf '%s\n' Leg Legacy LegacyExtra RegularFile > "$state/all_fonts.txt"
 mkdir "$local_fonts/Legac" "$global_fonts/Legac"
-check_listing $'\nInstalled Nerd Fonts:\nHack - v1\nLegacy - unknown version\nLocalOnly - v3' -kl
-check_listing $'\nInstalled Nerd Fonts (globally):\nGlobalOnly - v4\nHack - v2\nLegacy - unknown version' -l -g
+check_listing $'\nInstalled Nerd Fonts:\nHack - v1\nLocalOnly - v3' -kl
+check_listing $'\nInstalled Nerd Fonts (globally):\nGlobalOnly - v4\nHack - v2' -l -g
 
-printf '%s\n' 'invalid catalog' >> "$state/all_fonts.txt"
-check_listing $'\nInstalled Nerd Fonts:\nHack - v1\nLocalOnly - v3' -l
+printf '%s\n' v3.5.1 Legacy > "$state/all_fonts.txt"
+check_listing $'\nInstalled Nerd Fonts:\nHack - v1\nLegacy - unknown version\nLocalOnly - v3' -l
+check_listing $'\nInstalled Nerd Fonts (globally):\nGlobalOnly - v4\nHack - v2\nLegacy - unknown version' -gl
 printf 'Offline installed-font listing tests passed\n'

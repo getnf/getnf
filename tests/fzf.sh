@@ -37,8 +37,8 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
             DOWNLOAD_DIR="$case_dir/downloads"
             mkdir -p "$FONT_DIR" "$DOWNLOAD_DIR" "$FONT_RELEASES_DIR"
         }
-        get_latest_release_version() { RELEASE=v2.0.0; }
-        get_all_fonts() {
+        fetch_release_catalog() { RELEASE=v2.0.0; }
+        save_and_load_catalog() {
             ALL_FONTS=('Family With Spaces' 'Other\Family')
             if [[ "$scenario" == menu-wide ]]; then
                 ALL_FONTS+=(Hack Hasklig Iosevka Meslo)

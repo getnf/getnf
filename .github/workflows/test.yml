@@ -43,6 +43,12 @@ jobs:
       - name: Offline installed-font listing checks
         shell: bash
         run: bash tests/listing.sh
+      - name: Catalog refresh and fallback checks
+        shell: bash
+        run: bash tests/catalog-listing.sh
+      - name: Release metadata failure checks
+        shell: bash
+        run: bash tests/metadata.sh
       - name: fzf exit-status checks
         shell: bash
         run: bash tests/fzf.sh

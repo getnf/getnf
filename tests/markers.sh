@@ -31,8 +31,8 @@ for global in false true; do
             fi
             printf 'unrelated\n' > "$case_dir/sentinel"
             check_dependencies() { :; }
-            get_latest_release_version() { :; }
-            get_all_fonts() { ALL_FONTS=(Hack Good); }
+            fetch_release_catalog() { :; }
+            save_and_load_catalog() { ALL_FONTS=(Hack Good); }
             download_font() { echo "Downloading $1"; }
             tar() {
                 [[ "$1" != -tf ]] || return 0

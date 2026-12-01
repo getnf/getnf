@@ -97,8 +97,8 @@ run_cli() (
     FONT_DIR="$case_dir/fonts"
     RELEASE=vTEST
     check_dependencies() { mkdir -p "$DOWNLOAD_DIR" "$FONT_DIR" "$FONT_RELEASES_DIR"; }
-    get_latest_release_version() { :; }
-    get_all_fonts() { ALL_FONTS=(Good Bad Later); }
+    fetch_release_catalog() { :; }
+    save_and_load_catalog() { ALL_FONTS=(Good Bad Later); }
     curl() {
         local url="${!#}" output
         while [[ "$1" != --output ]]; do shift; done

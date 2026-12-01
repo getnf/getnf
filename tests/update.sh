@@ -21,11 +21,11 @@ for global in false true; do
                 DOWNLOAD_DIR="$case_dir/downloads"
                 mkdir -p "$FONT_DIR" "$DOWNLOAD_DIR" "$FONT_RELEASES_DIR"
             }
-            get_latest_release_version() {
+            fetch_release_catalog() {
                 [[ "$scenario" != metadata-failure ]] || return 1
                 RELEASE=v2.0.0
             }
-            get_all_fonts() {
+            save_and_load_catalog() {
                 ALL_FONTS=(Legacy Hack RegularFile)
                 touch "$FONT_DIR/RegularFile"
                 mkdir "$FONT_DIR/Retired"
