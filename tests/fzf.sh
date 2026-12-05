@@ -40,6 +40,11 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         fetch_release_catalog() { RELEASE=v2.0.0; }
         save_and_load_catalog() {
             ALL_FONTS=('Family With Spaces' 'Other\Family')
+            if [[ "$scenario" == success ]]; then
+                ALL_FONTS+=(Hack)
+                mkdir "$FONT_DIR/Hack"
+                printf '%s\n' "$RELEASE" > "$(get_font_release_file Hack)"
+            fi
             if [[ "$scenario" == menu-wide ]]; then
                 ALL_FONTS+=(Hack Hasklig Iosevka Meslo)
             fi
@@ -102,6 +107,8 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         }
         if [[ "$scenario" == empty-menu || "$scenario" == menu-* ]]; then
             main
+        elif [[ "$scenario" == success ]]; then
+            main -agf
         else
             main -f
         fi
@@ -111,11 +118,13 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
     test ! -e "$case_dir/downloads"
     if [[ "$scenario" == empty-* || "$scenario" == menu-* ]]; then
         test ! -e "$case_dir/selector-input"
+    elif [[ "$scenario" == success ]]; then
+        diff -u <(printf '%s\n' 'Family With Spaces' 'Other\Family' Hack) "$case_dir/selector-input"
     else
         diff -u <(printf '%s\n' 'Family With Spaces' 'Other\Family') "$case_dir/selector-input"
     fi
     if [[ "$scenario" == success ]]; then
-        diff -u "$case_dir/selector-input" "$case_dir/installations"
+        diff -u <(printf '%s\n' 'Family With Spaces' 'Other\Family') "$case_dir/installations"
     elif [[ "$scenario" == menu-rejected-* || "$scenario" == menu-descending-range ]]; then
         diff -u <(printf '%s\n' 'Other\Family') "$case_dir/installations"
     elif [[ "$scenario" == menu-decimal ]]; then
