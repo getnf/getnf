@@ -30,6 +30,7 @@ case "${0##*/}" in
                     exit 0
                     ;;
                 *)
+                    printf '%s\n' 'curl: mock request failed' >&2
                     printf '{"tag_name":"v2.0.0","assets":[{"name":"Partial.tar.xz","browser_download_url":"%s/v2.0.0/Partial.tar.xz"}]}' "$assets"
                     exit 22
                     ;;
@@ -102,12 +103,12 @@ for scenario in fresh upgrade cached legacy-cache invalid-response truncated-res
             cached | invalid-response | truncated-response)
                 test "$status" -eq 0
                 diff -u <(printf '\nNerd Fonts v1.0.0:\nOldFont\n') "$case_dir/stdout"
-                grep -q 'may be stale' "$case_dir/stderr"
+                diff -u <(printf '%s\n' 'Using cached font catalog, which may be stale.') "$case_dir/stderr"
                 ;;
             missing-cache | invalid-cache | legacy-cache)
                 test "$status" -ne 0
                 test ! -s "$case_dir/stdout"
-                grep -q 'no usable cached release catalog' "$case_dir/stderr"
+                diff -u <(printf '%s\n' 'Could not refresh the font catalog and no usable cached release catalog is available. Run getnf -L when online to refresh it.') "$case_dir/stderr"
                 ;;
         esac
 
