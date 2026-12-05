@@ -213,8 +213,8 @@ play_loading_animation_loop() {
 #   Hides the cursor when stdout is a terminal.
 #######################################
 start_loading_animation() {
-    if [[ -t 1 ]] && command -v tput > /dev/null; then
-        tput civis # Hide the terminal cursor.
+    if [[ -t 1 ]]; then
+        tput civis 2> /dev/null || true # Hide the terminal cursor.
     fi
     play_loading_animation_loop &
     LOADING_ANIMATION_PID="${!}"
@@ -240,8 +240,8 @@ stop_loading_animation() {
     wait "$LOADING_ANIMATION_PID" &> /dev/null
     LOADING_ANIMATION_PID=''
     LOADING_ANIMATION_ACTIVE='false'
-    if [[ -t 1 ]] && command -v tput > /dev/null; then
-        tput cnorm # Restore the terminal cursor.
+    if [[ -t 1 ]]; then
+        tput cnorm 2> /dev/null || true # Restore the terminal cursor.
     fi
 }
 
@@ -710,7 +710,8 @@ download_font() {
     }
     DOWNLOAD_STAGING_DIR=$staging_dir
     opts+=("--output" "$DOWNLOAD_STAGING_DIR/archive.partial")
-    if [[ -t 1 && $ON_MAC == "false" && -n ${TERM:-} && $TERM != dumb ]]; then
+    if [[ -t 1 && $ON_MAC == "false" && -n ${TERM:-} && $TERM != dumb ]] &&
+        tput el > /dev/null 2>&1; then
         show_spinner=true
     elif [[ -t 2 && $ON_MAC == "true" ]]; then
         # TODO: figure out how to disable messages about bg process termination
