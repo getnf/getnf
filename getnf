@@ -90,6 +90,7 @@ To install fonts directly:
 
 To uninstall fonts use the same syntax as for direct install.
 
+Choose at most one of -l, -L, -f, -i, -u, and -U.
 To install, uninstall, list, update fonts for all users use -gi, -gu, -gl, -gU.
 EOF
 }
@@ -1325,13 +1326,7 @@ fzf_install() {
 #   0 on success, nonzero on startup failure; dispatched paths may exit.
 #######################################
 main() {
-    local update_installed_fonts='false'
-    local uninstall_fonts='false'
-    local uninstall_font_names=''
-    local display_installed_fonts='false'
-    local display_all_fonts='false'
-    local install_with_fzf='false'
-    local install_font_names=''
+    local operation='' conflicting_operation='' font_names=''
     local option font catalog
     local -a installed_fonts=() failed_fonts=()
 
@@ -1346,15 +1341,16 @@ main() {
             k) KEEP_FONT_ARCHIVES='true' ;;
             a) INCLUDE_INSTALLED_FONTS='true' ;;
             g) OPERATE_GLOBALLY='true' ;;
-            l) display_installed_fonts='true' ;;
-            L) display_all_fonts='true' ;;
-            f) install_with_fzf='true' ;;
-            i) install_font_names="$OPTARG" ;;
-            u)
-                uninstall_fonts='true'
-                uninstall_font_names="$OPTARG"
+            l | L | f | i | u | U)
+                if [[ -z "$operation" ]]; then
+                    operation="$option"
+                elif [[ "$operation" != "$option" ]]; then
+                    conflicting_operation="$option"
+                fi
+                if [[ "$option" == i || "$option" == u ]]; then
+                    font_names="$OPTARG"
+                fi
                 ;;
-            U) update_installed_fonts='true' ;;
             V) display_getnf_version && exit 0 ;;
             :) usage_error "Option '-$OPTARG' requires at least one font name." ;;
             *) usage_error "Unknown option: -$OPTARG" ;;
@@ -1362,13 +1358,17 @@ main() {
     done
     shift $((OPTIND - 1))
 
-    if [[ "$uninstall_fonts" == "true" ]]; then
+    if [[ -n "$conflicting_operation" ]]; then
+        usage_error "Options '-$operation' and '-$conflicting_operation' cannot be combined."
+    fi
+
+    if [[ "$operation" == u ]]; then
         (($# == 0)) || usage_error "Unexpected argument: $1. Quote multiple font names."
-        uninstall_fonts "$uninstall_font_names"
+        uninstall_fonts "$font_names"
         exit $?
     fi
 
-    if [[ "$display_installed_fonts" == "true" ]]; then
+    if [[ "$operation" == l ]]; then
         get_font_dir
         catalog=''
         if read_release_catalog; then
@@ -1385,7 +1385,7 @@ main() {
         exit 0
     fi
 
-    if [[ "$display_all_fonts" == "true" ]]; then
+    if [[ "$operation" == L ]]; then
         display_all_fonts
         return $?
     fi
@@ -1395,12 +1395,12 @@ main() {
     save_and_load_catalog || return 1
 
     SELECTED_FONTS=()
-    if [[ "$update_installed_fonts" == "true" ]]; then
+    if [[ "$operation" == U ]]; then
         update_installed_fonts
-    elif [[ "$install_with_fzf" == "true" ]]; then
+    elif [[ "$operation" == f ]]; then
         fzf_install
-    elif [[ -n "$install_font_names" ]]; then
-        direct_install "$install_font_names"
+    elif [[ "$operation" == i && -n "$font_names" ]]; then
+        direct_install "$font_names"
     else
         menu_install
     fi
