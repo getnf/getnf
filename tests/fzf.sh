@@ -146,9 +146,9 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
         diff -u <(printf '%s\n' 'No Nerd Fonts are available to select.') "$case_dir/stdout"
     fi
     case "$scenario" in
-        menu-rejected-token) grep -Fxq 'Invalid option: 9. Try again.' "$case_dir/stderr" ;;
-        menu-rejected-range) grep -Fxq 'Invalid option: 3. Try again.' "$case_dir/stderr" ;;
-        menu-descending-range) grep -Fxq 'Invalid range: 2-1. Try again.' "$case_dir/stderr" ;;
+        menu-rejected-token) grep -Fxq 'Invalid option: 9. Enter a number from 1 to 2.' "$case_dir/stderr" ;;
+        menu-rejected-range) grep -Fxq 'Invalid option: 3. Enter a number from 1 to 2.' "$case_dir/stderr" ;;
+        menu-descending-range) grep -Fxq 'Invalid range: 2-1. Enter the lower number first.' "$case_dir/stderr" ;;
         menu-eof*) grep -Fxq 'Goodbye!' "$case_dir/stdout" ;;
         menu-directory-check)
             grep -Fq '1) Hack' "$case_dir/stdout"
@@ -172,11 +172,11 @@ for scenario in success cancelled interrupt empty-fzf empty-menu no-match error 
             ) "$case_dir/stdout"
             ;;
         menu-rejected-arithmetic)
-            grep -Fxq 'Invalid option: 1+1. Try again.' "$case_dir/stderr"
+            grep -Fxq 'Invalid option: 1+1. Enter a number from 1 to 2.' "$case_dir/stderr"
             grep -Fxq 'Invalid input format: 1-1+1. Expected format: X-Y.' "$case_dir/stderr"
             ;;
         menu-rejected-oversized)
-            test "$(grep -Fxc "Invalid option: $oversized. Try again." "$case_dir/stderr")" -eq 3
+            test "$(grep -Fxc "Invalid option: $oversized. Enter a number from 1 to 2." "$case_dir/stderr")" -eq 3
             ;;
     esac
 done

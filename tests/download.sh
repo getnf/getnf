@@ -167,7 +167,9 @@ for keep_archives in false true; do
             exit 1
         fi
         if ((expected_status == 0)); then
-            grep -q 'Enjoy your new fonts!' "$case_dir/stdout"
+            grep -q 'Installing Good.*Done' "$case_dir/stdout"
+            grep -Fxq 'Enjoy your new fonts!' "$case_dir/stdout"
+            if grep -q '^Installed:' "$case_dir/stdout"; then exit 1; fi
             if [[ -s "$case_dir/stderr" ]]; then
                 cat "$case_dir/stderr" >&2
                 exit 1
@@ -175,7 +177,7 @@ for keep_archives in false true; do
         else
             grep -Fxq "Installed: $installed" "$case_dir/stdout"
             grep -Fxq 'Failed to install: Bad.' "$case_dir/stderr"
-            if grep -q 'Enjoy your new fonts!' "$case_dir/stdout"; then exit 1; fi
+            if grep -Fxq 'Enjoy your new fonts!' "$case_dir/stdout"; then exit 1; fi
         fi
         if [[ "$scenario" == timeout ]]; then
             test ! -e "$case_dir/tar-called"

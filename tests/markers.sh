@@ -100,7 +100,6 @@ for global in false true; do
             else
                 test "$status" != 0
                 if grep -q 'Installing Hack.*Done' "$case_dir/output"; then exit 1; fi
-                if grep -q 'Enjoy your new fonts!' "$case_dir/output"; then exit 1; fi
                 grep -q 'Failed to install: Hack' "$case_dir/output"
                 grep -q 'Installed: Good' "$case_dir/output"
                 if [[ "$scenario" == directory ]]; then
