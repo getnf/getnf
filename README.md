@@ -86,6 +86,8 @@ There are several flags available:
 | `-U`                                             | Update all installed Nerd Fonts                                            |
 | `-V`                                             | Print the current version of `getnf`                                       |
 
+Choose at most one of `-l`, `-L`, `-f`, `-i`, `-u`, and `-U`.
+
 You can get the exact names of the fonts to use with `-i` and `-u` from `getnf -L`.
 
 Enjoy!
