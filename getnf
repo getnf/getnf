@@ -713,7 +713,8 @@ download_font() {
     if [[ -t 1 && $ON_MAC == "false" && -n ${TERM:-} && $TERM != dumb ]] &&
         tput el > /dev/null 2>&1; then
         show_spinner=true
-    elif [[ -t 2 && $ON_MAC == "true" ]]; then
+    elif [[ -t 2 && $ON_MAC == "true" && -n ${TERM:-} && $TERM != dumb ]] &&
+        tput cuu1 > /dev/null 2>&1 && tput el > /dev/null 2>&1; then
         # TODO: figure out how to disable messages about bg process termination
         show_progress_bar=true
     fi
@@ -746,8 +747,7 @@ download_font() {
     DOWNLOAD_STAGING_DIR=''
     ((status == 0)) || return "$status"
     # Redraw only when the status and the progress bar share a terminal.
-    if [[ -t 1 && $show_progress_bar == "true" && -n ${TERM:-} && $TERM != dumb &&
-        /dev/fd/1 -ef /dev/fd/2 ]]; then
+    if [[ -t 1 && $show_progress_bar == "true" && /dev/fd/1 -ef /dev/fd/2 ]]; then
         erase_line
         erase_line
         printf 'Downloading %s... ' "$1"
