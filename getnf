@@ -847,7 +847,7 @@ direct_install() {
         if ((found)); then
             SELECTED_FONTS+=("$font_name")
         else
-            error "Invalid font name: $font_name. Try again."
+            error "Unknown font: $font_name. Run getnf -L to list available fonts."
         fi
     done
 }
@@ -904,21 +904,18 @@ uninstall_fonts() {
 }
 
 #######################################
-# Show the archive location if kept and announce success when requested.
+# Show the archive location when downloaded archives are kept.
 # Globals:
 #   KEEP_FONT_ARCHIVES
 #   DOWNLOAD_DIR
 # Arguments:
-#   Whether all selected fonts installed successfully (default: true).
+#   None
 # Outputs:
-#   Writes archive location and success messages to stdout.
+#   Writes the archive location to stdout.
 #######################################
-post_install() {
+show_archive_location() {
     if [[ "$KEEP_FONT_ARCHIVES" == "true" ]]; then
         info "The downloaded font archives can be found in $DOWNLOAD_DIR"
-    fi
-    if [[ "${1:-true}" == "true" ]]; then
-        confirm "Enjoy your new fonts!"
     fi
 }
 
@@ -1144,15 +1141,15 @@ parse_range() {
     IFS='-' read -ra range <<< "$1"
     local range_start range_end
     if ! range_start=$(normalize_menu_number "${range[0]}"); then
-        alert "Invalid option: ${range[0]}. Try again."
+        alert "Invalid option: ${range[0]}. Enter a number from 1 to ${#FONT_OPTIONS[@]}."
         return 1
     fi
     if ! range_end=$(normalize_menu_number "${range[1]}"); then
-        alert "Invalid option: ${range[1]}. Try again."
+        alert "Invalid option: ${range[1]}. Enter a number from 1 to ${#FONT_OPTIONS[@]}."
         return 1
     fi
     if ((range_start > range_end)); then
-        alert "Invalid range: $1. Try again."
+        alert "Invalid range: $1. Enter the lower number first."
         return 1
     fi
     for ((index = range_start - 1; index < range_end; index++)); do
@@ -1191,13 +1188,13 @@ handle_user_input() {
         SELECTED_FONTS=()
         local choices
         if ! read -r "${read_options[@]}" -p "$prompt" choices; then
-            confirm "Goodbye!"
+            info "Goodbye!"
             exit 0
         fi
         IFS=$' \t\n' read -ra tokens <<< "${choices//,/ }"
         for choice in "${tokens[@]}"; do
             if [[ $choice == "q" ]]; then
-                confirm "Goodbye!"
+                info "Goodbye!"
                 exit 0
             elif [[ $choice == *-* ]]; then
                 parse_range "$choice" || continue 2
@@ -1205,7 +1202,7 @@ handle_user_input() {
                 local index=$((font_number - 1))
                 SELECTED_FONTS[index]=${FONT_OPTIONS[index]}
             else
-                alert "Invalid option: $choice. Try again."
+                alert "Invalid option: $choice. Enter a number from 1 to ${#FONT_OPTIONS[@]}."
                 continue 2
             fi
         done
@@ -1411,13 +1408,15 @@ main() {
             fi
         done
         if ((${#failed_fonts[@]} > 0)); then
-            printf '\nInstalled: %s\n' "${installed_fonts[*]:-none}"
-            post_install false
+            printf '\n'
+            info "Installed: ${installed_fonts[*]:-none}"
+            show_archive_location
             error "Failed to install: ${failed_fonts[*]}."
         fi
-        post_install
+        show_archive_location
+        confirm "Enjoy your new fonts!"
     else
-        error "No fonts were selected, exiting."
+        error "No fonts selected."
     fi
 }
 
