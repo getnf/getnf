@@ -38,12 +38,12 @@ RED=''
 GREEN=''
 RESET=''
 ITALIC=''
-if [[ -t 1 || -t 2 ]] && command -v tput > /dev/null; then
+if [[ -t 1 || -t 2 ]] && [[ -z ${NO_COLOR:-} ]] && command -v tput > /dev/null; then
     # A reset is required before emitting any styling.
     if RESET=$(tput sgr0 2> /dev/null) && [[ -n "$RESET" ]]; then
         OLIVE=$(tput setaf 3 2> /dev/null) || OLIVE=''
         CYAN=$(tput setaf 6 2> /dev/null) || CYAN=''
-        RED=$(tput setaf 9 2> /dev/null) || RED=''
+        RED=$(tput setaf 1 2> /dev/null) || RED=''
         GREEN=$(tput setaf 2 2> /dev/null) || GREEN=''
         ITALIC=$(tput sitm 2> /dev/null) || ITALIC=''
     fi
@@ -1017,25 +1017,26 @@ display_getnf_version() {
 #   GETNF_DIR
 #   RELEASE
 #   RELEASE_CATALOG
+#   OLIVE
 # Arguments:
 #   None
 # Outputs:
 #   Writes the catalog to stdout and diagnostics to stderr.
 # Returns:
-#   1 if no usable catalog is available.
+#   Exits with status 1 if no usable catalog is available.
 #######################################
 display_all_fonts() {
-    if fetch_release_catalog; then
+    # Report the outcome once the cache fallback has been tried.
+    if fetch_release_catalog 2> /dev/null; then
         if mkdir -p "$GETNF_DIR" 2> /dev/null; then
             save_release_catalog || true
         else
             alert "Could not create catalog cache directory: $GETNF_DIR"
         fi
     elif read_release_catalog; then
-        alert "Using cached font catalog, which may be stale."
+        styled_line "$OLIVE" "Using cached font catalog, which may be stale." >&2
     else
-        alert "Could not refresh the font catalog and no usable cached release catalog is available. Run getnf -L when online to refresh it."
-        return 1
+        error "Could not refresh the font catalog and no usable cached release catalog is available. Run getnf -L when online to refresh it."
     fi
     title "Nerd Fonts $RELEASE:" && printf '%s\n' "$RELEASE_CATALOG"
 }
@@ -1254,6 +1255,7 @@ menu_install() {
 #   RESET
 #   ITALIC
 #   CYAN
+#   NO_COLOR
 # Arguments:
 #   None
 # Outputs:
@@ -1279,8 +1281,12 @@ fzf_install() {
         --multi --cycle
         --height=~80% --min-height=12 --layout=reverse --border
         --header="$fzf_header" --header-first
-        --color 'pointer:green,marker:green'
     )
+    if [[ -n ${NO_COLOR:-} ]]; then
+        fzf_flags+=(--no-color)
+    else
+        fzf_flags+=(--color 'pointer:green,marker:green')
+    fi
     local font_name selected_fonts status=0
     # Terminal Ctrl-C can also send SIGINT to Bash while fzf is running.
     trap 'exit 0' INT
