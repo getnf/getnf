@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 
-# shellcheck disable=SC2155
-
 # Defer execution until a streamed installer reaches the final call.
 main() {
     readonly DEST="$HOME/.local/bin"
     readonly GETNFLOC="$DEST/getnf"
-
-    if command -v tput > /dev/null; then
-        readonly GREEN=$(tput setaf 2)
-        readonly RESET=$(tput sgr0)
-    fi
 
     SILENT='false'
     TAG='main'
@@ -19,24 +12,27 @@ main() {
         case "$1" in
             -s | --silent) readonly SILENT='true' ;;
             -t | --tag)
-                if [[ -n "$2" ]] && [[ "$2" != -* ]]; then
+                if [[ -n ${2:-} && "$2" != -* ]]; then
                     readonly TAG="$2"
                     shift
                 else
-                    echo "Option --tag requires an argument"
+                    printf '%s\n' 'Option --tag requires an argument.' >&2
                     exit 1
                 fi
                 ;;
             --tag=?*)
                 readonly TAG="${1#*=}"
                 ;;
-            *) echo "Invalid argument: $1" && exit 1 ;;
+            *)
+                printf 'Invalid argument: %s\n' "$1" >&2
+                exit 1
+                ;;
         esac
         shift
     done
 
     if [[ "$TAG" != "main" && ! "$TAG" =~ ^v0\.[1-9]\.[0-9]+$ ]]; then
-        echo "Tag $TAG does not exist."
+        printf 'Invalid tag: %s\n' "$TAG" >&2
         exit 1
     fi
 
@@ -80,7 +76,14 @@ main() {
     mv -f "$download" "$GETNFLOC" || fail "cannot replace $GETNFLOC"
 
     if [[ "$SILENT" != "true" ]]; then
-        echo "${GREEN}Installation finished${RESET}"
+        local green reset
+        if [[ -t 1 && -z ${NO_COLOR:-} ]] && command -v tput > /dev/null &&
+            green=$(tput setaf 2 2> /dev/null) && reset=$(tput sgr0 2> /dev/null) &&
+            [[ -n "$green" && -n "$reset" ]]; then
+            printf '%sInstallation finished%s\n' "$green" "$reset"
+        else
+            printf '%s\n' 'Installation finished'
+        fi
     fi
     exit 0
 }
