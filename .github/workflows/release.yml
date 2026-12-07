@@ -155,7 +155,7 @@ jobs:
 
       - name: Create draft release with tested assets
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
