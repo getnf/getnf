@@ -6,7 +6,7 @@
 # Maintainer: @trimclain
 # License: GPL-3.0
 
-readonly VERSION="0.5.0-dev"
+readonly VERSION="0.6.0-dev"
 
 readonly NERDFONTSAPI='https://api.github.com/repos/ryanoasis/nerd-fonts'
 readonly NERDFONTSREPO='https://github.com/ryanoasis/nerd-fonts'
