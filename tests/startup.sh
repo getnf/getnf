@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline startup failures; privileged paths and sudo stay inside fixtures.
+# Offline startup and request failures; privileged paths and sudo stay inside fixtures.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -13,14 +13,13 @@ for global in false true; do
             case_dir="$fixture/$global-$keep-$scenario"
             command mkdir -p "$case_dir/home" "$case_dir/sentinel"
             # Mocks are called indirectly by the sourced startup functions.
-            # shellcheck disable=SC2329,SC2034
+            # shellcheck disable=SC2329,SC2030,SC2031,SC2034
             (
                 export HOME="$case_dir/home" XDG_DATA_HOME="$case_dir/data"
                 # shellcheck source=/dev/null
                 source <(sed '$d' "$repo_root/getnf")
                 set +e
                 get_font_dir() { FONT_DIR="$case_dir/fonts"; }
-                verify_internet_access() { return 0; }
                 xdg-user-dir() { printf '%s\n' "$case_dir/downloads"; }
                 mktemp() {
                     if [[ "$scenario" == download ]]; then
@@ -80,3 +79,62 @@ for global in false true; do
     done
 done
 printf 'Startup failure tests passed\n'
+
+for failure in metadata archive; do
+    case_dir="$fixture/$failure"
+    mkdir -p "$case_dir/home" "$case_dir/tmp"
+    args=(-i Hack)
+    if [[ "$failure" == archive ]]; then
+        args=(-U)
+        mkdir -p "$case_dir/fonts/Hack"
+    fi
+
+    status=0
+    # Mocks are called indirectly by main.
+    # shellcheck disable=SC2329,SC2030,SC2031,SC2034
+    (
+        export HOME="$case_dir/home" XDG_DATA_HOME="$case_dir/data" TMPDIR="$case_dir/tmp"
+        # shellcheck source=/dev/null
+        source <(sed '$d' "$repo_root/getnf")
+        get_font_dir() { FONT_DIR="$case_dir/fonts"; }
+        sudo() {
+            touch "$case_dir/unexpected-sudo"
+            return 99
+        }
+        curl() {
+            local url="${!#}"
+            printf '%s\n' "$url" >> "$case_dir/requests"
+            case "$url" in
+                https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest)
+                    if [[ "$failure" == metadata ]]; then
+                        echo 'curl: (6) Could not resolve host: api.github.com' >&2
+                        return 6
+                    fi
+                    printf '{"tag_name":"v2.0.0","assets":[{"name":"Hack.tar.xz","browser_download_url":"%s/releases/download/v2.0.0/Hack.tar.xz"}]}\n' "$NERDFONTSREPO"
+                    ;;
+                https://github.com/ryanoasis/nerd-fonts/releases/download/v2.0.0/Hack.tar.xz)
+                    echo 'curl: (22) The requested URL returned error: 503' >&2
+                    return 22
+                    ;;
+                *) return 99 ;;
+            esac
+        }
+        main "${args[@]}"
+    ) > "$case_dir/stdout" 2> "$case_dir/stderr" || status=$?
+
+    printf '%s\n' 'https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest' > "$case_dir/expected"
+    if [[ "$failure" == archive ]]; then
+        printf '%s\n' 'https://github.com/ryanoasis/nerd-fonts/releases/download/v2.0.0/Hack.tar.xz' >> "$case_dir/expected"
+    fi
+    diff -u "$case_dir/expected" "$case_dir/requests"
+    test "$status" = 1
+    test ! -e "$case_dir/unexpected-sudo"
+    if [[ "$failure" == archive ]]; then
+        grep -Fq 'curl: (22) The requested URL returned error: 503' "$case_dir/stderr"
+        grep -Fq 'Failed to install: Hack.' "$case_dir/stderr"
+    else
+        grep -Fq 'curl: (6) Could not resolve host: api.github.com' "$case_dir/stderr"
+        grep -Fq 'Could not fetch latest release metadata.' "$case_dir/stderr"
+    fi
+done
+printf 'Install and update request failure tests passed\n'
