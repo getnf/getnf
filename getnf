@@ -380,41 +380,7 @@ create_dirs() {
 }
 
 #######################################
-# Check whether a connectivity endpoint responds with HTTP 204.
-# Arguments:
-#   Endpoint URL.
-#   Connection timeout in seconds.
-#   Overall timeout in seconds.
-# Returns:
-#   0 for HTTP 204, 1 otherwise.
-#######################################
-_probe_204() {
-    local url="$1"
-    local connect_timeout="$2"
-    local max_time="$3"
-
-    [[ "$(curl -o /dev/null -s \
-        --connect-timeout "$connect_timeout" \
-        --max-time "$max_time" \
-        -w '%{http_code}' \
-        "$url" 2> /dev/null || true)" == "204" ]]
-}
-
-#######################################
-# Try connectivity probes; exit with status 1 if neither succeeds.
-# Arguments:
-#   None
-# Outputs:
-#   Writes an error to stderr if both probes fail.
-#######################################
-verify_internet_access() {
-    _probe_204 "http://connectivitycheck.gstatic.com/generate_204" 1 2 ||
-        _probe_204 "https://cp.cloudflare.com/generate_204" 2 3 ||
-        error "Internet connection is required for getnf to work."
-}
-
-#######################################
-# Check curl and connectivity, then prepare runtime directories.
+# Check for curl, then prepare runtime directories.
 # Arguments:
 #   None
 # Outputs:
@@ -424,7 +390,6 @@ verify_internet_access() {
 #######################################
 check_dependencies() {
     ensure_installed curl
-    verify_internet_access
     create_dirs || return 1
 }
 
